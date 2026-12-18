@@ -19,7 +19,7 @@ Issue « État du projet (tableau de bord) », **réécrite** (pas de commentair
 - **file ordonnée** et, pour chaque ticket ouvert : `à faire · prêt · en cours · en attente
   (dépendance : quoi, qui, quand) · bloqué (question exacte) · PR à relire (PR, CI) · livré à tester
   (URL, étapes) · action humaine` + **responsable** ; validé = fermé par le propriétaire ;
-- la **session de bootstrap manuel** (`docs/BOOTSTRAP.md`) est affichée à part du worker.
+- la **session de bootstrap manuel** (procédure standardisée, dev-template#5) est affichée à part du worker.
 
 ## 2. Aucune attente silencieuse
 
