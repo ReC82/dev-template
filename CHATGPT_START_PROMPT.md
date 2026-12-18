@@ -62,6 +62,10 @@ le modèle → identité visuelle et logo si pertinent (docs/BRANDING.md) → pl
 orchestrateur dédié au projet → SMTP configuré et e-mail de test réellement reçu → DNS et TLS → CI et
 tests verts → déploiement → test public → rapport final. Explique-moi à chaque étape ce que je dois
 faire moi-même, avec les commandes prêtes à copier et le résultat attendu.
+Pour lancer Claude sur le serveur, restitue TOUJOURS la procédure de docs/BOOTSTRAP.md adaptée au
+projet (utilisateur non-root, dossier validé, session tmux nommée, claude
+--dangerously-skip-permissions, prompt avec l'URL du ticket, Ctrl+B D, reprise, vérification, session
+existante), en distinguant la session de bootstrap de l'orchestrateur permanent — pas seulement le prompt.
 
 E-MAILS OBLIGATOIRES
 L'orchestrateur envoie un e-mail à la prise en charge d'une issue (START), quand la PR est prête

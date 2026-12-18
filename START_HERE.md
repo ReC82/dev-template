@@ -89,6 +89,10 @@ L'issue n° 1 est toujours « Initialiser le projet » (`examples/dry-runs/*/iss
 L'orchestrateur est **distinct** pour chaque projet (son utilisateur système, son clone, son état,
 sa session tmux ou son service). Donne au propriétaire, dans l'ordre (`docs/NEW_PROJECT_CHECKLIST.md`) :
 
+0. Tant que MasterOrch n'est pas opérationnel : la **procédure de bootstrap complète** de
+   `docs/BOOTSTRAP.md`, avec les valeurs du projet déjà remplies (nom de session, dossier, URL du
+   ticket) — jamais le seul prompt métier.
+
 1. `scripts/check-prereqs.sh server` sur le serveur → tout doit être ✓.
 2. `scripts/prepare-orchestrator.sh --orch NOM --repo OWNER/REPO --out ./orch-prep` → relire
    `orch-prep/INSTALL.md`, puis exécuter ses commandes (root : action humaine).
