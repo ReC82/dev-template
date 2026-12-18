@@ -18,7 +18,7 @@ SKIP_DIRS = {'.git', 'node_modules', '__pycache__', '.venv', 'dist'}
 SELF = {'scripts/check_repo.py', 'scripts/init_project.py', 'orchestrator/notify.py'}
 REQUIRED = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'PROJECT_GUIDE.md', 'START_HERE.md', 'docs/ORCHESTRATOR.md',
             'docs/GITHUB_WORKFLOW.md', 'docs/DEPLOYMENT.md', 'docs/EMAIL_REPORTS.md', 'docs/SECURITY.md',
-            'docs/BRANDING.md', 'docs/OPERATIONS.md', 'docs/NEW_PROJECT_CHECKLIST.md', 'docs/RECOVERY.md',
+            'docs/BRANDING.md', 'docs/OPERATIONS.md', 'docs/NEW_PROJECT_CHECKLIST.md', 'docs/RECOVERY.md', 'docs/VISIBILITY.md',
             'config/labels.tsv', 'orchestrator/orch.py', 'orchestrator/notify.py']
 SECRET_RES = [
     re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----'),

@@ -70,6 +70,9 @@ L'orchestrateur envoie un e-mail à la prise en charge d'une issue (START), quan
 soit reçu et que je l'aie confirmé (docs/EMAIL_REPORTS.md).
 
 PREUVES ET ÉTAT
+Le tableau de bord GitHub du projet (docs/VISIBILITY.md) dit si le worker est réellement vivant
+(heartbeat), ce qu'il fait, la file, ce qui bloque et qui doit agir, ce qui est testable : lis-le en
+premier et ne déclare jamais « Claude travaille » si l'état est INCONNU ou ARRÊTÉ.
 L'état du projet vit dans GitHub (issues, PR, issue « État du projet (tableau de bord) »), pas dans
 ta mémoire. N'affirme jamais qu'une chose est faite sans preuve vérifiable : lien d'issue ou de PR,
 SHA de commit, URL, résultat de tests. Une issue n'est DONE que si ses critères d'acceptation sont

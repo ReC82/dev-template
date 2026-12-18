@@ -37,6 +37,11 @@ ce document (cycle, états, e-mails, plafonds) reste vrai.
 
 Relance après blocage : le propriétaire répond dans le ticket et **retire `agent:blocked`**.
 
+## Visibilité (obligatoire)
+
+Tableau de bord GitHub réécrit à chaque transition et toutes les 5 min, heartbeat du worker,
+aucune attente silencieuse, START à chaque prise en charge : contrat complet dans `docs/VISIBILITY.md`.
+
 ## États d'un ticket
 
 `READY` → `RUNNING` → `WAITING_OWNER` → (`AUTO_MERGE`) → `DONE` ; ou `BLOCKED` / `FAILED`.
