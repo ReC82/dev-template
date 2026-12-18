@@ -29,6 +29,7 @@ Chaque ligne a un mode et une preuve à coller dans l'issue correspondante.
 
 | # | Étape | Mode | Preuve |
 |---|---|---|---|
+| 2.0 | Bootstrap manuel (si MasterOrch absent) : `docs/BOOTSTRAP.md`, session tmux nommée distincte de l'orchestrateur | HUMAIN | `tmux ls` |
 | 2.1 | `scripts/check-prereqs.sh server <stack>` sur le serveur | VÉRIF | tout ✓ |
 | 2.2 | `scripts/prepare-orchestrator.sh --orch NOM --repo OWNER/REPO --out ./orch-prep` | AUTO | fichiers générés |
 | 2.3 | Exécuter `orch-prep/INSTALL.md` : utilisateur, dossiers, clone dédié, jeton GitHub limité, connexion Claude, service | HUMAIN (root) | `systemctl status NOM` |
