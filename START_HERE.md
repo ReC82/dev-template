@@ -50,7 +50,7 @@ recommandation par défaut (le propriétaire peut répondre « ok »). Complète
 | 6. Qui valide quoi : fusion / déploiement automatiques ? | fusion auto après porte verte, déploiement validé | issues (§ 5) |
 | 7. Adresse des e-mails de l'orchestrateur, relais SMTP (`docs/EMAIL_REPORTS.md`) | relais existant du serveur | orchestrateur (§ 6) |
 | 8. Identité visuelle : existante, à créer avec toi, placeholder (`docs/BRANDING.md`) | placeholder | interface |
-| 9. Domaine, registraire DNS, serveur existant ou à prévoir (`docs/DEPLOYMENT.md`) | serveur existant | lancement |
+| 9. Domaine, registraire DNS, serveur existant ou à prévoir (`docs/DEPLOYMENT.md`) | micro-projet public : `https://<slug>.dev.lodylands.com` sans DNS (`docs/DEVSITES.md`) ; sinon serveur existant | lancement |
 | 10. Budget mensuel plafond (hébergement, domaine, API) | 0 € hors domaine | toute dépense |
 
 ## 3. Proposer architecture et stack

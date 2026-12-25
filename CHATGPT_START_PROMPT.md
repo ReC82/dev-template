@@ -100,3 +100,7 @@ question : « Quel projet souhaitez-vous créer ? »
 ChatGPT enchaîne avec [START_HERE.md](START_HERE.md) (manuel complet) et la checklist
 [docs/NEW_PROJECT_CHECKLIST.md](docs/NEW_PROJECT_CHECKLIST.md). Pour une conversation suivante, le
 prompt court de reprise est dans [docs/CHATGPT_PROJECT_SETUP.md](docs/CHATGPT_PROJECT_SETUP.md) § 4.
+
+Micro-projets publics (outil, jeu, page évènementielle sans données sensibles) : propose par défaut
+`https://<slug>.dev.lodylands.com` (DNS wildcard déjà en place, TLS automatique, `docs/DEVSITES.md`) ;
+ne demande **aucun** enregistrement DNS au propriétaire pour ce cas.

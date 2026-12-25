@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# devsite — sous-domaines automatiques <slug>.dev.lodylands.com (profil micro-projets, dev-template#6).
+# Le DNS wildcard *.dev.lodylands.com pointe déjà sur ce serveur : aucune intervention DNS par projet.
+# Exécution ROOT (sudo). Sans --apply : affiche le plan, ne modifie rien. Idempotent.
+#
+#   sudo devsite init                        [--apply]  catch-all *.DEV_ZONE : hôtes inconnus refusés (444 /
+#                                                        handshake TLS refusé), seul l'ACME HTTP-01 répond
+#   sudo devsite add <slug> --static         [--apply]  site statique servi depuis /srv/<slug>/current
+#   sudo devsite add <slug> --port <N>       [--apply]  application locale 127.0.0.1:<N>
+#   sudo devsite remove <slug>               [--apply]  retire le vhost (certificat et /srv conservés)
+#   devsite list                                         sites provisionnés
+#
+# Garanties : slug validé (a-z0-9-, 2..40), fichier vhost dédié par site, nginx -t AVANT tout reload
+# (en cas d'échec, l'état précédent est restauré), reload sans interruption, certificat individuel
+# HTTP-01 (webroot) — jamais de wildcard DNS-01, aucun autre site touché.
+set -euo pipefail
+DEV_ZONE=${DEV_ZONE:-dev.lodylands.com}
+EXPECTED_IP=${DEVSITE_IP:-3.226.216.90}
+OWNER=${DEVSITE_OWNER:-ubuntu}
+WEBROOT=/var/www/letsencrypt
+AVAIL=/etc/nginx/sites-available
+ENABLED=/etc/nginx/sites-enabled
+REGISTRY=/etc/devsites/registry.tsv
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+TMPL_DIR=${DEVSITE_TEMPLATES:-$HERE}
+
+cmd=${1:-}; shift || true
+apply=0; slug=""; mode=""; port=""
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --apply) apply=1 ;;
+    --static) mode=static ;;
+    --port) mode=proxy; port=${2:-}; shift ;;
+    -*) echo "option inconnue : $1" >&2; exit 2 ;;
+    *) slug=$1 ;;
+  esac; shift
+done
+run() { if [[ $apply == 1 ]]; then echo "+ $*"; "$@"; else echo "  $*"; fi; }
+die() { echo "✗ $*" >&2; exit 1; }
+need_root() { [[ $apply == 0 || $(id -u) -eq 0 ]] || die "--apply demande root (sudo)"; }
+valid_slug() { [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])$ ]] || die "slug invalide : « $1 » (a-z, 0-9, -, 2 à 40 caractères)"; }
+reload_or_restore() {  # $1 = fichier modifié, $2 = sauvegarde (ou vide)
+  [[ $apply == 1 ]] || { echo "  nginx -t && systemctl reload nginx"; return; }
+  if nginx -t 2>/tmp/devsite-nginx-t.log; then systemctl reload nginx; echo "✓ nginx rechargé";
+  else cat /tmp/devsite-nginx-t.log >&2
+       if [[ -n ${2:-} && -f $2 ]]; then cp -a "$2" "$1"; else rm -f "$1" "$ENABLED/$(basename "$1")"; fi
+       nginx -t && die "configuration refusée : état précédent restauré, nginx non rechargé"; fi
+}
+render() {  # modèle → stdout
+  sed -e "s/@SLUG@/$slug/g" -e "s/@HOST@/$slug.$DEV_ZONE/g" -e "s/@ZONE@/$DEV_ZONE/g" -e "s/@PORT@/${port:-0}/g" "$1"
+}
+check_dns() {
+  local ip; ip=$(getent ahostsv4 "$1" | awk 'NR==1{print $1}')
+  [[ $ip == "$EXPECTED_IP" ]] || die "$1 résout vers « ${ip:-rien} », attendu $EXPECTED_IP (wildcard DNS)"
+  echo "✓ DNS $1 → $ip"
+}
+
+case $cmd in
+  init)
+    need_root
+    run install -d -m 0755 "$WEBROOT" /etc/devsites
+    run install -m 0644 "$TMPL_DIR/headers.conf" /etc/nginx/snippets/devsites-headers.conf
+    f=$AVAIL/000-devsites-catchall.conf; bak=""
+    [[ -f $f ]] && { bak=$(mktemp); cp -a "$f" "$bak"; }
+    if [[ $apply == 1 ]]; then render "$TMPL_DIR/catchall.conf.tmpl" > "$f"; else echo "  render catchall.conf.tmpl > $f"; fi
+    run ln -sfn "$f" "$ENABLED/000-devsites-catchall.conf"
+    reload_or_restore "$f" "$bak" ;;
+  add)
+    need_root; valid_slug "$slug"
+    [[ $mode == static || ( $mode == proxy && $port =~ ^[0-9]{4,5}$ ) ]] || die "préciser --static ou --port <N>"
+    host=$slug.$DEV_ZONE
+    [[ -e $ENABLED/000-devsites-catchall.conf ]] || die "lancer d'abord : sudo devsite init --apply"
+    check_dns "$host"
+    if [[ $mode == static ]]; then
+      run install -d -o "$OWNER" -g "$OWNER" -m 0755 "/srv/$slug" "/srv/$slug/releases"
+    fi
+    # Certificat individuel HTTP-01 : le catch-all sert déjà /.well-known/acme-challenge/ pour *.DEV_ZONE.
+    if [[ ! -f /etc/letsencrypt/live/$host/fullchain.pem ]]; then
+      run certbot certonly --webroot -w "$WEBROOT" -d "$host" --non-interactive --keep-until-expiring \
+        --deploy-hook "systemctl reload nginx"
+    else echo "✓ certificat existant pour $host"; fi
+    f=$AVAIL/$host.conf; bak=""
+    [[ -f $f ]] && { bak=$(mktemp); cp -a "$f" "$bak"; }
+    if [[ $apply == 1 ]]; then render "$TMPL_DIR/vhost-$mode.conf.tmpl" > "$f"; else echo "  render vhost-$mode.conf.tmpl > $f"; fi
+    run ln -sfn "$f" "$ENABLED/$host.conf"
+    reload_or_restore "$f" "$bak"
+    if [[ $apply == 1 ]]; then
+      touch "$REGISTRY"; grep -v "^$slug	" "$REGISTRY" > "$REGISTRY.tmp" || true
+      printf '%s\t%s\t%s\t%s\n' "$slug" "$mode" "${port:--}" "$(date -u +%FT%TZ)" >> "$REGISTRY.tmp"; mv "$REGISTRY.tmp" "$REGISTRY"
+      echo "✓ https://$host"
+    fi ;;
+  remove)
+    need_root; valid_slug "$slug"; host=$slug.$DEV_ZONE
+    run rm -f "$ENABLED/$host.conf"
+    reload_or_restore /dev/null ""
+    [[ $apply == 1 && -f $REGISTRY ]] && { grep -v "^$slug	" "$REGISTRY" > "$REGISTRY.tmp" || true; mv "$REGISTRY.tmp" "$REGISTRY"; }
+    echo "  # conservés : $AVAIL/$host.conf, /etc/letsencrypt/live/$host, /srv/$slug (suppression manuelle si voulu)" ;;
+  list) column -t -s $'\t' "$REGISTRY" 2>/dev/null || echo "(aucun site)" ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
+esac

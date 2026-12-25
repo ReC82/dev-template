@@ -1,0 +1,36 @@
+# devsites — @HOST@ (site statique, géré par « devsite add @SLUG@ --static »). Fichier dédié.
+# Code servi : /srv/@SLUG@/current → releases/<sha> (bascule atomique de lien, sans root ni reload).
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @HOST@;
+    server_tokens off;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/letsencrypt; default_type text/plain; }
+    location / { include snippets/devsites-headers.conf; add_header Cache-Control "no-cache" always; try_files $uri $uri.html $uri/index.html =404; }
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name @HOST@;
+    server_tokens off;
+    ssl_certificate     /etc/letsencrypt/live/@HOST@/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/@HOST@/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_timeout 1d;
+    # Confidentialité : aucun journal contenant l'IP des visiteurs (ni accès, ni 404 dans error.log).
+    access_log off;
+    log_not_found off;
+    error_log /dev/null crit;
+
+    root /srv/@SLUG@/current;
+    index index.html;
+    charset utf-8;
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml text/plain application/xml;
+
+    location = /healthz { default_type application/json; include snippets/devsites-headers.conf; add_header Cache-Control "no-store" always; try_files /healthz =404; }
+    location ^~ /assets/ { include snippets/devsites-headers.conf; add_header Cache-Control "public, max-age=31536000, immutable" always; try_files $uri =404; }
+    location / { include snippets/devsites-headers.conf; add_header Cache-Control "no-cache" always; try_files $uri $uri.html $uri/index.html =404; }
+    error_page 404 /404.html;
+    location = /404.html { include snippets/devsites-headers.conf; internal; }
+}

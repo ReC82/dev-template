@@ -61,3 +61,7 @@ la plateforme ; les secrets restent dans la plateforme ; le smoke public reste o
 - Code : `scripts/release-switch.sh <sha_précédent>`, ou revert + chaîne normale.
 - Données : restauration de la sauvegarde d'avant bascule (`docs/RECOVERY.md`). Les migrations
   sont additives pour que le code précédent fonctionne sur la base migrée.
+
+## Micro-projets `<slug>.dev.lodylands.com`
+
+Profil sans DNS par projet ni processus applicatif : [DEVSITES.md](DEVSITES.md).
