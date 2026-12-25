@@ -47,6 +47,10 @@ Chaque ligne a un mode et une preuve à coller dans l'issue correspondante.
 
 ## 4. DNS et TLS
 
+> **Micro-projet public `<slug>.dev.lodylands.com`** : étapes 4.1 à 4.3 remplacées par
+> `sudo devsite add <slug> --static --apply` (DNS wildcard existant, certificat HTTP-01 automatique) —
+> voir [DEVSITES.md](DEVSITES.md). Aucune demande DNS au propriétaire.
+
 | # | Étape | Mode | Preuve |
 |---|---|---|---|
 | 4.1 | Enregistrement DNS vers l'IP fixe du serveur | HUMAIN (registraire) | — |

@@ -1,0 +1,21 @@
+# devsites — catch-all *.@ZONE@ (géré par devsite init). Un sous-domaine non provisionné est refusé :
+# HTTP 444 (connexion fermée) et handshake TLS refusé. Seul l'ACME HTTP-01 répond, pour qu'un nouveau
+# site obtienne son certificat individuel sans intervention DNS. Les noms exacts des sites priment.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name *.@ZONE@;
+    server_tokens off;
+    access_log off;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type text/plain;
+    }
+    location / { return 444; }
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name *.@ZONE@;
+    ssl_reject_handshake on;
+}
