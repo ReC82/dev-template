@@ -21,6 +21,8 @@ Les noms exacts priment toujours sur le wildcard : les autres sites du serveur n
 
 Vhost statique : CSP stricte `default-src 'self'`, HSTS, nosniff, COOP, Permissions-Policy ; `/assets/`
 en cache immuable ; `/healthz` sans cache ; **aucun journal contenant l'IP des visiteurs** (accès et 404).
+Pages vues comptées par un journal **agrégé** `devsites_anon` (`/var/log/nginx/devsites-<slug>.log` : heure, code,
+chemin sans paramètres, nom du site d'origine — ni IP, ni user-agent ; rotation 14 jours). À mentionner dans la page Confidentialité du projet.
 
 ## Déploiement sans root : `ops/devsites/deploy-static.sh`
 
@@ -37,7 +39,7 @@ Contrat : `scripts/gate.sh` produit `dist/` avec `dist/healthz` = `{"ok": true, 
 ```bash
 sudo install -d -m 0755 /opt/devsites
 sudo install -m 0755 ops/devsites/devsite ops/devsites/deploy-static.sh /opt/devsites/
-sudo install -m 0644 ops/devsites/*.tmpl ops/devsites/headers.conf /opt/devsites/
+sudo install -m 0644 ops/devsites/*.tmpl ops/devsites/headers.conf ops/devsites/anon-log.conf /opt/devsites/
 sudo ln -sfn /opt/devsites/devsite /usr/local/sbin/devsite
 sudo devsite init --apply
 ```

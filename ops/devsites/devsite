@@ -60,6 +60,7 @@ case $cmd in
     need_root
     run install -d -m 0755 "$WEBROOT" /etc/devsites
     run install -m 0644 "$TMPL_DIR/headers.conf" /etc/nginx/snippets/devsites-headers.conf
+    run install -m 0644 "$TMPL_DIR/anon-log.conf" /etc/nginx/conf.d/devsites-anon-log.conf
     f=$AVAIL/000-devsites-catchall.conf; bak=""
     [[ -f $f ]] && { bak=$(mktemp); cp -a "$f" "$bak"; }
     if [[ $apply == 1 ]]; then render "$TMPL_DIR/catchall.conf.tmpl" > "$f"; else echo "  render catchall.conf.tmpl > $f"; fi
