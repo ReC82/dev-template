@@ -442,6 +442,10 @@ class Master:
         for slug, p in self.projects.items():
             if p['engine'] == 'none' or p['observed'] not in ('RUNNING', 'PAUSED'):
                 continue
+            if p['observed'] == 'PAUSED' and p.get('left'):  # session occupée au moment de la pause : réessai une fois calme
+                p['left'] = [s for s in p['left'] if not self.sys.tmux_close(s, self.dir / 'consoles')]
+                if not p['left']:
+                    self.log(f'{slug} : session tmux restante fermée')
             up = self.sys.active(p['service'])
             if p['engine'] == 'dev' and p['observed'] == 'RUNNING' and up:
                 orch = f'{sys.executable} /opt/dev-{slug}/orchestrator/orch.py --env /etc/dev-{slug}/orch.env'

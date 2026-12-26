@@ -379,6 +379,15 @@ class Control(Base):
         self.assertEqual({s: p['desired'] for s, p in self.m.projects.items()}, {'a': 'RUNNING', 'b': 'PAUSED', 'c': 'PAUSED', 'cron': 'RUNNING'})
         self.assertEqual(self.req(6)['state'], 'DONE')
 
+    def test_busy_console_is_closed_later(self):
+        self.m.projects['b'] = self.project('b', 'dev', observed='PAUSED', desired='PAUSED', left=['b-dev'])
+        self.sys.tmux_close = lambda name, keep: False
+        self.m.watch()
+        self.assertEqual(self.m.projects['b']['left'], ['b-dev'])
+        self.sys.tmux_close = lambda name, keep: True
+        self.m.watch()
+        self.assertEqual(self.m.projects['b']['left'], [])
+
     def test_unknown_project_is_blocked(self):
         self.sys.add(6, '[PAUSE PROJECT][GO] a, inconnu')
         self.go(3)

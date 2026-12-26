@@ -7,7 +7,8 @@ repo=/var/lib/dev-$slug/repo; base=/srv/$slug; url=https://$slug.${DEV_ZONE:-dev
 git -C "$repo" fetch -q origin
 git -C "$repo" checkout -q -B main origin/main   # config/smoke.txt à jour pour l'orchestrateur
 if [[ $type == static ]]; then
-  DEVSITE_SLUG=$slug DEVSITE_REPO=$repo exec bash /opt/devsites/deploy-static.sh deploy "$sha"
+  git -C "$repo" update-ref refs/remotes/origin/deploy-target "$sha"   # deploy-static.sh attend un nom de branche
+  DEVSITE_SLUG=$slug DEVSITE_REPO=$repo exec bash /opt/devsites/deploy-static.sh deploy deploy-target
 fi
 rel=$base/releases/$sha
 if [[ ! -d $rel ]]; then
