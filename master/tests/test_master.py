@@ -393,6 +393,59 @@ class Control(Base):
         self.go(3)
         self.assertEqual((self.req(6)['state'], self.m.projects['a']['desired']), ('BLOCKED', 'RUNNING'))
 
+    def test_failed_delivery_is_retried_without_a_new_session(self):
+        self.gate.touch()
+        ok = self.dir / 'deploiement-ok'
+        curl = self.dir / 'curl'
+        curl.write_text('#!/bin/sh\necho \'{"ok": true, "commit": "abc"}\'\n')
+        curl.chmod(0o755)
+        self.conf.write_text(self.conf.read_text() + f'AUTO_MERGE=1\nPUBLIC_URL=https://x\nDEPLOY_CMD=test -e {ok}\nPATH={self.dir}:{os.environ["PATH"]}\n')
+        (self.dir / 'tickets.json').write_text(json.dumps([self.issue(1)]))
+        blocked = self.issue(1)
+        blocked['labels'].append({'name': 'agent:blocked'})
+        gh = self.dir / 'bin' / 'gh'
+        gh.write_text(gh.read_text().replace('"state":"OPEN"', '"state":"OPEN","mergeCommit":{"oid":"abc"}'))
+        self.assertEqual(self.cycle(), 'WAITING_OWNER')
+        (self.dir / 'tickets.json').write_text(json.dumps([blocked]))
+        self.cycle()
+        st = lambda: json.loads((self.st / 'state.json').read_text())['tickets']['1']  # noqa: E731
+        self.assertEqual(st()['status'], 'BLOCKED')
+        ok.touch()
+        (self.dir / 'tickets.json').write_text(json.dumps([self.issue(1)]))
+        self.cycle()
+        self.cycle()
+        self.assertEqual((st()['status'], self.sessions()), ('DONE', 1))
+
+    def test_update_waits_for_the_running_ticket(self):
+        done = []
+        self.m.prov.version = lambda: 'v2'
+        self.m.prov.install_orch = lambda *a, **k: done.append(k['start'])
+        p = self.m.projects['a']
+        p.update(orch=['a'], version='v1')
+        t = threading.Thread(target=self.cycle)
+        t.start()
+        self.wait(self.sessions)
+        self.m.watch()
+        self.assertEqual((done, p['version']), ([], 'v1'))
+        self.gate.touch()
+        t.join()
+        self.cycle()
+        self.m.watch()
+        self.assertEqual((done, p['version'], (self.st / 'DRAIN').exists()), ([True], 'v2', False))
+
+    def test_deploy_command_survives_the_configuration_file(self):
+        from system import load_env
+        files = {}
+        self.sys.write_root = lambda path, text, *a: files.update({path: text})
+        s = {'slug': 'a', 'type': 'static', 'name': 'A', 'repo': 'o/a', 'url': 'https://a', 'auto_merge': True}
+        self.m.prov.step_orch('1', {'dashboard': '1'}, s)
+        f = self.dir / 'relu.env'
+        f.write_text(files['/etc/dev-a/orch.env'])
+        r = subprocess.run(['bash', '-c', load_env(str(f))['DEPLOY_CMD'].replace('bash ', 'echo ', 1)], env={'DEPLOY_SHA': 'abc'}, capture_output=True, text=True)
+        self.assertTrue(r.stdout.strip().endswith('a static abc'), r)
+        with self.assertRaises(RuntimeError):
+            self.m.prov.install_orch('a', 'A', 'o/a', 'https://a', True, '', 'x "$DEPLOY_SHA"')
+
     # -- anciens moteurs --
     def lq(self, tasks, mode='RUNNING', session=None):
         d = self.dir / 'lq'

@@ -434,6 +434,19 @@ class Master:
         self.close(n, r)
 
     # -- surveillance --------------------------------------------------------------------------------
+    def upgrade(self, slug: str, p: dict) -> None:
+        """Aligne l'orchestrateur du projet sur la version du master, une fois son ticket en cours terminé."""
+        run = p['observed'] == 'RUNNING'
+        if run:
+            d = self.engines.drain(p)
+            if not (d['done'] and d['certain']):
+                return
+            self.sys.sudo('systemctl', 'stop', p['service'])
+            self.engines.resume(p)
+        self.prov.install_orch(*p['orch'], start=run)
+        p['version'] = self.prov.version()
+        self.log(f'{slug} : orchestrateur mis à jour ({p["version"]})')
+
     def console(self, slug: str) -> None:
         orch = f'{sys.executable} /opt/dev-{slug}/orchestrator/orch.py --env /etc/dev-{slug}/orch.env'
         self.sys.tmux_ensure(f'{slug}-dev', [
@@ -452,6 +465,8 @@ class Master:
                 p['left'] = [s for s in p['left'] if not self.sys.tmux_close(s, self.dir / 'consoles')]
                 if not p['left']:
                     self.log(f'{slug} : session tmux restante fermée')
+            if p['engine'] == 'dev' and p.get('orch') and p.get('version') != self.prov.version():
+                self.upgrade(slug, p)
             up = self.sys.active(p['service'])
             if p['engine'] == 'dev' and p['observed'] == 'RUNNING' and up:
                 self.console(slug)

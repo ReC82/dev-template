@@ -66,6 +66,11 @@ Site, données et services web ne sont pas touchés. L'état survit à un redém
 Trois familles d'orchestrateurs sont gérées (`master/engines.py`) : `dev` (drain natif), `flag` et `lq` (anciens).
 Limite de `flag` : un ticket entre deux sessions ne peut pas avancer pendant une pause ; il est signalé.
 
+## Mise à jour des orchestrateurs
+
+Après une mise à jour du master, chaque orchestrateur `dev-<slug>` reçoit la même version, une fois son ticket en
+cours terminé. Un déploiement raté ajoute `agent:blocked` au ticket ; retirer ce label relance la livraison seule.
+
 ## Exploitation
 
 ```bash

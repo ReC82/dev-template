@@ -171,9 +171,9 @@ class Provisioner:
 
     def step_orch(self, n: str, r: dict, s: dict) -> None:
         self.install_orch(s['slug'], s['name'], s['repo'], s['url'], s['auto_merge'], r.get('dashboard', ''),
-                          f'bash {HERE}/deploy.sh {s["slug"]} {s["type"]} "$DEPLOY_SHA"')
+                          f'bash {HERE}/deploy.sh {s["slug"]} {s["type"]} $DEPLOY_SHA')
 
-    def install_orch(self, slug: str, name: str, repo: str, url: str, auto: bool, dashboard: str, deploy: str) -> None:
+    def install_orch(self, slug: str, name: str, repo: str, url: str, auto: bool, dashboard: str, deploy: str, start: bool = True) -> None:
         sd, home = f'dev-{slug}', f'/var/lib/dev-{slug}'
         for d in ('orchestrator', 'scripts'):
             self.sys.sudo('install', '-d', '-m', '0755', f'/opt/{sd}/{d}')
@@ -189,12 +189,18 @@ class Provisioner:
             'SESSION_TIMEOUT_MINUTES': '120', 'MAX_ATTEMPTS': '2', 'MAX_SESSIONS_PER_DAY': self.env.get('PROJECT_SESSIONS_PER_DAY', '40'),
             'AUTO_MERGE': '1' if auto else '0', 'DEPLOY_CMD': deploy, 'PUBLIC_URL': url, 'DASHBOARD_ISSUE': dashboard,
             **{k: v for k, v in self.env.items() if k.startswith(('NOTIFY_', 'SMTP_')) and k != 'NOTIFY_STATE_DIR'}}
+        for k, v in conf.items():  # la lecture du fichier retire les guillemets d'extrémité : une valeur altérée casserait la commande
+            if v != v.strip().strip('"').strip("'") or '\n' in v:
+                raise RuntimeError(f'valeur de configuration non représentable : {k}')
         self.sys.write_root(f'/etc/{sd}/orch.env', '# Écrit par dev-template-master ; aucun secret\n'
                             + ''.join(f'{k}={v}\n' for k, v in conf.items()), '0640', f'root:{self.user}')
         self.sys.write_root(f'/etc/systemd/system/{sd}.service', ORCH_UNIT.format(
             slug=slug, name=name, user=self.user, home=home, userhome=self.env.get('HOME', '/home/' + self.user), python='/usr/bin/python3'))
         self.sys.sudo('systemctl', 'daemon-reload')
-        self.sys.sudo('systemctl', 'enable', '--now', f'{sd}.service')
+        if start:
+            self.sys.sudo('systemctl', 'enable', '--now', f'{sd}.service')
+        if slug in self.m.projects:
+            self.m.projects[slug].update(orch=[slug, name, repo, url, auto, dashboard, deploy], version=self.version())
 
     def step_ci(self, n: str, r: dict, s: dict) -> bool | None:
         d = self.sys.gh_json('api', f'repos/{s["repo"]}/commits/{r["sha"]}/check-runs') or {}
