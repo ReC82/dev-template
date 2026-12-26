@@ -404,12 +404,13 @@ class Control(Base):
         blocked = self.issue(1)
         blocked['labels'].append({'name': 'agent:blocked'})
         gh = self.dir / 'bin' / 'gh'
-        gh.write_text(gh.read_text().replace('"state":"OPEN"', '"state":"OPEN","mergeCommit":{"oid":"abc"}'))
+        gh.write_text(gh.read_text().replace('#!/bin/sh', f'#!/bin/sh\necho "$1 $2" >> {self.dir}/appels').replace('"state":"OPEN"', '"state":"OPEN","mergeCommit":{"oid":"abc"}'))
         self.assertEqual(self.cycle(), 'WAITING_OWNER')
         (self.dir / 'tickets.json').write_text(json.dumps([blocked]))
         self.cycle()
         st = lambda: json.loads((self.st / 'state.json').read_text())['tickets']['1']  # noqa: E731
         self.assertEqual(st()['status'], 'BLOCKED')
+        self.assertIn('issue reopen', (self.dir / 'appels').read_text())
         ok.touch()
         (self.dir / 'tickets.json').write_text(json.dumps([self.issue(1)]))
         self.cycle()

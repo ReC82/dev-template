@@ -402,6 +402,7 @@ class Orchestrator:
             detail = redact(((smoke.stdout + smoke.stderr) if smoke else (dep.stdout + dep.stderr)).strip()[-400:], self.env)
             t['status'] = 'BLOCKED'
             self.log(f'#{n} : livraison en échec : {detail}')
+            self.run([self.gh, 'issue', 'reopen', n, '--repo', self.repo], check=False)  # « Closes #n » l'a fermé à la fusion
             self.run([self.gh, 'issue', 'edit', n, '--repo', self.repo, '--add-label', 'agent:blocked'], check=False)
             self.run([self.gh, 'issue', 'comment', n, '--repo', self.repo, '--body',
                       f'<!-- {self.name} -->\nFusionné ({sha}) mais **pas livré** : le déploiement ou la vérification publique a échoué. '
