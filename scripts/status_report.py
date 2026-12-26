@@ -72,7 +72,7 @@ def build(repo: str, public_url: str, orch_state: str) -> str:
             out += ['## Orchestrateur', '']
             for n, t in sorted(st.get('tickets', {}).items(), key=lambda x: int(x[0])):
                 out.append(f'- #{n} : {t.get("status")} (tentatives {t.get("attempts", 0)}) {t.get("pr", "")}')
-            paused = [f for f in ('STOP', 'PAUSE') if (Path(orch_state) / f).exists()]
+            paused = [f for f in ('STOP', 'PAUSE', 'DRAIN') if (Path(orch_state) / f).exists()]
             out += [f'- drapeau : {", ".join(paused) or "actif"}', '']
     return '\n'.join(out)
 

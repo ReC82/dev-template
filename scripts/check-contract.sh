@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 # stack s'initialise proprement dans une copie temporaire. La CI du modèle reste ainsi verte.
 if [ ! -e .devtemplate/project.env ] && [ -d stacks ]; then
   python3 scripts/check_repo.py
+  python3 -m unittest discover -s master/tests
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   for stack in node python static other; do

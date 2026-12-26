@@ -9,6 +9,8 @@ créer un projet logiciel de A à Z avec quatre acteurs aux rôles séparés :
 - **un orchestrateur serveur dédié** travaille entre les conversations (issues `agent:auto` →
   sessions Claude → porte locale → fusion/déploiement si autorisé) et envoie les e-mails de suivi.
 
+> **Nouveau projet sans commande serveur** : un ticket `[NEW PROJECT][GO] …` suffit, `dev-template-master` fait le reste. Format et exploitation : [docs/MASTER.md](docs/MASTER.md).
+
 ## Démarrer depuis un nouveau Projet ChatGPT
 
 **→ [CHATGPT_START_PROMPT.md](CHATGPT_START_PROMPT.md) : le prompt de démarrage, un seul bloc à copier.**
