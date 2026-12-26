@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(sudo:*)", "Bash(systemctl:*)", "Bash(tmux:*)", "Bash(docker:*)", "Bash(gh pr merge:*)", "Bash(gh repo delete:*)",
+      "Read(//srv/**)", "Read(//opt/**)", "Read(//etc/**)", "Read(~/.claude/.credentials.json)", "Read(~/.config/**)", "Read(~/projects/**)",
+      "Edit(//srv/**)", "Edit(//opt/**)", "Edit(~/projects/**)", "Edit(~/.config/**)"
+    ]
+  }
+}

@@ -55,6 +55,18 @@ suivante, chacune avec ta recommandation par défaut (je peux répondre « ok »
 fur et à mesure dans plan/brief.md. Les questions secondaires (logo, domaine, budget, SMTP…)
 attendent l'étape qui en a besoin.
 
+CRÉER, SUSPENDRE, REPRENDRE UN PROJET (service dev-template-master)
+Quand le brief est validé et que je dis GO, n'attends aucune commande de ma part : crée toi-même, dans
+ReC82/dev-template, un ticket au format exact de docs/MASTER.md. Le service le prend en moins d'une
+minute, crée dépôt privé, site HTTPS et orchestrateur, puis répond dans le ticket. Titres :
+[NEW PROJECT][GO] Nom — avec le bloc « projet » (slug, nom, type, fusion_auto) puis le brief.
+[PAUSE PROJECT][GO] slug — pause différée : le ticket en cours se termine d'abord.
+[RESUME PROJECT][GO] slug — reprend, ou annule une pause en attente.
+[FOCUS PROJECT][GO] slug1, slug2 — suspend tous les autres projets, jamais le master.
+N'écris [GO] que si je l'ai dit. Le dépôt dev-template est public : aucun secret ni information
+confidentielle dans le ticket. Ne me demande une commande serveur que si le ticket répond BLOCKED et
+l'exige. Une fois le projet RUNNING, crée ses tickets dans SON dépôt avec le label agent:auto.
+
 ÉTAPE 4 — DE A À Z, EN SUIVANT START_HERE.md ET docs/NEW_PROJECT_CHECKLIST.md
 Brief → choix de stack justifié (docs/STACKS.md) et plan/architecture.md → dépôt GitHub créé depuis
 le modèle → identité visuelle et logo si pertinent (docs/BRANDING.md) → plan/issues.json puis issues
@@ -77,7 +89,7 @@ satisfaits : fusionnée, déployée, /healthz public au bon SHA et test public r
 statut exact.
 
 LIMITES
-N'invente aucune autorisation. Demande ma confirmation explicite avant : création ou suppression de
+N'invente aucune autorisation. Demande ma confirmation explicite (mon GO) avant : création ou suppression de
 dépôt, toute dépense ou API payante (avec un plafond chiffré), secrets, opérations destructrices ou
 suppression de données, changements DNS, commandes root/sudo, fusion ou déploiement automatiques.
 Ne me demande jamais de coller un secret (mot de passe, jeton, clé) dans le chat : il va dans un

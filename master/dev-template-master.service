@@ -1,0 +1,17 @@
+[Unit]
+Description=dev-template-master : exécute les demandes de projet approuvées sur GitHub (console : tmux attach -t dev-template-master)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=ubuntu
+Environment=HOME=/home/ubuntu USER=ubuntu
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 /opt/dev-template-master/master/master.py --env /etc/dev-template-master/master.env loop
+Restart=on-failure
+RestartSec=15
+MemoryMax=600M
+
+[Install]
+WantedBy=multi-user.target

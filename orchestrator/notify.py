@@ -7,6 +7,9 @@
 - Déduplication par clé (évènement + ticket + clé fournie) ; RESUMED limité à un envoi par fenêtre.
 - Expurgation des secrets avant mise en file ; journal JSONL sans contenu ni adresse en clair.
 - Transports : file (factice, écrit des .eml), smtp (réel, configuré hors Git), none (désactivé, signalé).
+- Réutilisation d'un fichier SMTP existant (SMTP_ENV_FILE) : lu sur place au moment de l'envoi, jamais
+  copié, affiché ni journalisé. Fichier illisible (processus isolé par systemd) : le message reste en
+  file SANS consommer d'essai ; l'unité d'envoi dédiée, seule à pouvoir le lire, l'enverra.
 
 Utilisation en ligne de commande :
   notify.py send --event START --issue 12 --title "…" --url … [--field clé=valeur …] [--key …]
@@ -38,6 +41,8 @@ EVENTS = {
     'BLOCKED': 'Bloqué — action humaine nécessaire',
     'FAILED': 'Échec',
     'RESUMED': 'Reprise après interruption',
+    'SUDO_UPDATE': 'Mise à jour root requise (sudo) — copie installée différente du dépôt',
+    'REPORT': 'Rapport d\'exploitation',
     'TEST': 'Message de test',
 }
 # Champs exigés par évènement : un rapport incomplet est refusé plutôt qu'envoyé trompeur.
@@ -48,6 +53,8 @@ REQUIRED = {
     'BLOCKED': ['reason', 'action'],
     'FAILED': ['reason', 'attempts'],
     'RESUMED': ['reason'],
+    'SUDO_UPDATE': ['reason', 'files', 'action'],
+    'REPORT': ['summary'],
     'TEST': [],
 }
 SECRET_NAME = re.compile(r'(PASS|SECRET|TOKEN|KEY|CREDENTIAL)', re.I)
@@ -110,12 +117,45 @@ class Config:
         self.smtp_user = e.get('SMTP_USER', '')
         self.smtp_password_file = e.get('SMTP_PASSWORD_FILE', '')
         self.smtp_timeout = float(e.get('SMTP_TIMEOUT', '20'))
+        self.smtp_env_file = e.get('SMTP_ENV_FILE', '')
         self.file_dir = Path(e.get('NOTIFY_FILE_DIR') or self.state / 'sent-mail')
+
+    def smtp_env_readable(self) -> bool:
+        return bool(self.smtp_env_file) and os.access(self.smtp_env_file, os.R_OK)
+
+    def load_smtp_env(self) -> dict:
+        """Lit le fichier SMTP existant (clés PLUGADMIN_SMTP_* ou SMTP_* : HOST, PORT, USERNAME, PASSWORD,
+        FROM, TO, SECURITY facultatif). Les valeurs ne sortent jamais de ce processus."""
+        values: dict[str, str] = {}
+        for line in Path(self.smtp_env_file).read_text(encoding='utf-8').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                values[k.strip().removeprefix('export ').strip()] = v.strip().strip('"').strip("'")
+        get = lambda name: values.get('PLUGADMIN_SMTP_' + name) or values.get('SMTP_' + name) or ''  # noqa: E731
+        cfg = {k: get(k) for k in ('HOST', 'PORT', 'USERNAME', 'PASSWORD', 'FROM', 'TO', 'SECURITY')}
+        missing = [k for k in ('HOST', 'PORT', 'FROM') if not cfg[k]]
+        if not (self.to or cfg['TO']):
+            missing.append('TO')
+        if cfg['USERNAME'] and not cfg['PASSWORD']:
+            missing.append('PASSWORD')
+        if missing:
+            raise ValueError(f'fichier SMTP incomplet (clés manquantes : {", ".join(missing)})')
+        if not cfg['SECURITY']:
+            cfg['SECURITY'] = 'ssl' if cfg['PORT'] == '465' else 'starttls'
+        return cfg
 
     def problems(self) -> list[str]:
         p = []
         if self.transport not in ('file', 'smtp', 'none'):
             p.append(f'NOTIFY_TRANSPORT inconnu : {self.transport}')
+        if self.transport == 'smtp' and self.smtp_env_file:
+            if self.smtp_env_readable():
+                try:
+                    self.load_smtp_env()
+                except (OSError, ValueError) as err:
+                    p.append(str(err) if isinstance(err, ValueError) else f'fichier SMTP illisible ({type(err).__name__})')
+            return p
         if self.transport == 'smtp':
             for k, v in (('SMTP_HOST', self.smtp_host), ('NOTIFY_TO', self.to), ('NOTIFY_FROM', self.sender)):
                 if not v:
@@ -168,13 +208,13 @@ class Notifier:
         if missing:
             raise ValueError(f'{event} : champs obligatoires manquants : {", ".join(missing)}')
         label = EVENTS[event]
-        subject = f'[{self.cfg.project}][{event}] #{issue} {title}'.strip()
+        subject = (f'[{self.cfg.project}][{event}] #{issue} {title}' if issue else f'[{self.cfg.project}][{event}] {title}').strip()
         lines = [
             f'{label}',
             '',
             f'Projet        : {self.cfg.project}',
             f'Orchestrateur : {self.cfg.orch}',
-            f'Ticket        : #{issue} — {title}',
+            f'Ticket        : #{issue} — {title}' if issue else f'Objet         : {title}',
             f'URL           : {url}',
             f'Date (UTC)    : {iso()}',
         ]
@@ -183,6 +223,9 @@ class Notifier:
         if event == 'PR_READY':
             lines += ['', 'ATTENTION : ce message ne signifie PAS que la modification est en ligne.',
                       'Elle le sera après fusion, déploiement et vérification publique (message DEPLOYED).']
+        if event == 'SUDO_UPDATE':
+            lines += ['', 'ACTION ROOT : ces commandes demandent sudo ; l\'orchestrateur ne les exécute jamais lui-même.',
+                      'Tant qu\'elles ne sont pas lancées, la version installée (ancienne) reste celle qui s\'exécute.']
         if event in ('BLOCKED', 'FAILED'):
             lines += ['', 'Le ticket n\'est pas terminé. Répondre dans le ticket GitHub relance le travail.']
         body = redact('\n'.join(lines), self.cfg.env)
@@ -216,7 +259,14 @@ class Notifier:
         tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding='utf-8')
         os.replace(tmp, p)
 
+    def deferred(self) -> bool:
+        """Fichier SMTP configuré mais illisible ici : envoi laissé à l'unité dédiée, sans essai consommé."""
+        return self.cfg.transport == 'smtp' and bool(self.cfg.smtp_env_file) and not self.cfg.smtp_env_readable()
+
     def _deliver(self, rec: dict) -> dict:
+        if self.deferred():
+            self.log(event=rec['event'], issue=rec['issue'], id=rec['id'], result='deferred')
+            return {'status': 'queued', 'id': rec['id']}
         problems = self.cfg.problems()
         if problems:
             rec['status'], rec['last_error'] = 'pending', '; '.join(problems)
@@ -229,7 +279,7 @@ class Notifier:
             rec['attempts'] += 1
             try:
                 self._transport(rec)
-            except (OSError, smtplib.SMTPException, socket.error) as err:  # pas d'écho de secret
+            except (OSError, ValueError, smtplib.SMTPException, socket.error) as err:  # pas d'écho de secret
                 rec['last_error'] = redact(f'{type(err).__name__}: {err}', self.cfg.env)[:300]
                 self._write(rec)
                 self.log(event=rec['event'], issue=rec['issue'], id=rec['id'], result='retry', attempt=rec['attempts'], error=rec['last_error'])
@@ -241,7 +291,7 @@ class Notifier:
                 f.write(json.dumps({'key': rec['dedup_key'], 'ts': iso(), 'id': rec['id'], 'status': status}) + '\n')
             (self.outbox / f'{rec["id"]}.json').unlink(missing_ok=True)
             self.log(event=rec['event'], issue=rec['issue'], id=rec['id'], result=status,
-                     transport=self.cfg.transport, to=mask_address(self.cfg.to), attempt=rec['attempts'])
+                     transport=self.cfg.transport, to=mask_address(getattr(self, 'last_to', '') or self.cfg.to), attempt=rec['attempts'])
             return {'status': status, 'id': rec['id']}
         rec['status'] = 'dead' if rec['attempts'] >= self.cfg.max_attempts else 'pending'
         self._write(rec)
@@ -252,10 +302,18 @@ class Notifier:
         c = self.cfg
         if c.transport == 'none':
             return
+        host, port, security, user, sender, to = (c.smtp_host, c.smtp_port, c.smtp_security, c.smtp_user,
+                                                  c.sender, c.to)
+        password = ''
+        if c.transport == 'smtp' and c.smtp_env_file:
+            f = c.load_smtp_env()
+            host, port, security, user, password = f['HOST'], int(f['PORT']), f['SECURITY'], f['USERNAME'], f['PASSWORD']
+            sender, to = c.sender or f['FROM'], c.to or f['TO']
+        self.last_to = to
         msg = EmailMessage()
         msg['Subject'] = rec['subject']
-        msg['From'] = c.sender or f'{c.orch}@localhost'
-        msg['To'] = c.to or 'owner@localhost'
+        msg['From'] = sender or f'{c.orch}@localhost'
+        msg['To'] = to or 'owner@localhost'
         msg['Date'] = formatdate(localtime=False)
         msg['Message-ID'] = make_msgid(idstring=rec['id'], domain='orchestrator.local')
         msg.set_content(rec['body'])
@@ -263,27 +321,43 @@ class Notifier:
             c.file_dir.mkdir(parents=True, exist_ok=True)
             (c.file_dir / f'{rec["created"].replace(":", "")}-{rec["event"]}-{rec["id"]}.eml').write_bytes(bytes(msg))
             return
-        password = ''
-        if c.smtp_password_file:
+        if c.smtp_password_file and not c.smtp_env_file:
             password = Path(c.smtp_password_file).read_text(encoding='utf-8').strip()
         context = ssl.create_default_context()
-        if c.smtp_security == 'ssl':
-            server = smtplib.SMTP_SSL(c.smtp_host, c.smtp_port, timeout=c.smtp_timeout, context=context)
+        if c.env.get('SMTP_CAFILE'):  # tests : certificat du faux serveur local
+            context = ssl.create_default_context(cafile=c.env['SMTP_CAFILE'])
+        if security == 'ssl':
+            server = smtplib.SMTP_SSL(host, port, timeout=c.smtp_timeout, context=context)
         else:
-            server = smtplib.SMTP(c.smtp_host, c.smtp_port, timeout=c.smtp_timeout)
+            server = smtplib.SMTP(host, port, timeout=c.smtp_timeout)
         try:
             server.ehlo()
-            if c.smtp_security == 'starttls':
+            if security == 'starttls':
                 server.starttls(context=context)
                 server.ehlo()
-            if c.smtp_user:
-                server.login(c.smtp_user, password)
-            server.send_message(msg)
+            if user:
+                server.login(user, password)
+            refused = server.send_message(msg)
+            if refused:
+                raise smtplib.SMTPRecipientsRefused(refused)
         finally:
             try:
                 server.quit()
             except (OSError, smtplib.SMTPException):
                 pass
+
+    def is_sent(self, event: str, issue: str, key: str = '') -> bool:
+        """Vrai si le message (évènement, ticket, clé) a été remis au transport."""
+        dedup_key = f'{event}:{issue}:{key}'
+        if not self.sent_index.exists():
+            return False
+        for line in self.sent_index.read_text(encoding='utf-8').splitlines():
+            try:
+                if json.loads(line).get('key') == dedup_key:
+                    return True
+            except ValueError:
+                continue
+        return False
 
     # -- maintenance ----------------------------------------------------------------------------
     def flush(self) -> list[dict]:
@@ -304,12 +378,15 @@ class Notifier:
             pending += rec.get('status') != 'dead'
         sent = len(self.sent_index.read_text(encoding='utf-8').splitlines()) if self.sent_index.exists() else 0
         return {'transport': self.cfg.transport, 'pending': pending, 'dead': dead, 'sent': sent,
+                'smtp_env_file': ('lisible' if self.cfg.smtp_env_readable() else 'illisible ici (envoi par l\'unité dédiée)')
+                if self.cfg.smtp_env_file else '',
                 'config_problems': self.cfg.problems(),
                 'warning': 'NOTIFY_TRANSPORT=none : aucun e-mail réel envoyé' if self.cfg.transport == 'none' else ''}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description='Notifications e-mail de l\'orchestrateur')
+    ap.add_argument('--env', help='fichier KEY=VALUE de l\'orchestrateur (sans secret)')
     sub = ap.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('send')
     s.add_argument('--event', required=True, choices=sorted(EVENTS))
@@ -322,7 +399,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser('status')
     sub.add_parser('test')
     a = ap.parse_args(argv)
-    n = Notifier()
+    env = dict(os.environ)
+    if a.env:
+        for line in Path(a.env).read_text(encoding='utf-8').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                env[k.strip()] = v.strip().strip('"').strip("'")
+        env.setdefault('NOTIFY_STATE_DIR', str(Path(env.get('ORCH_STATE_DIR', '.orch-state')) / 'notify'))
+    n = Notifier(Config(env))
     if a.cmd == 'send':
         fields = dict(f.split('=', 1) for f in a.field)
         try:

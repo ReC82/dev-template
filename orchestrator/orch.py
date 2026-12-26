@@ -9,6 +9,8 @@ DONE n'existe qu'après fusion + déploiement + smoke public réussi.
   orch.py --env /etc/<orch>/orch.env cycle     # une passe (pour un timer systemd)
   orch.py --env … loop                         # boucle (service systemd ou fenêtre tmux)
   orch.py --env … status | pause | resume | stop
+  orch.py --env … drain                        # pause différée : finit le ticket engagé, n'en prend aucun autre
+  orch.py --env … follow                       # suit la session en cours (console tmux, lecture seule)
 """
 from __future__ import annotations
 
@@ -121,6 +123,23 @@ class Orchestrator:
         today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
         return sum(1 for s in self.state['sessions'] if s.get('start', '').startswith(today))
 
+    def draining(self) -> str:
+        """Jeton du drain demandé (contenu du drapeau DRAIN), ou vide."""
+        try:
+            return (self.state_dir / 'DRAIN').read_text(encoding='utf-8').strip() or 'drain'
+        except FileNotFoundError:
+            return ''
+
+    @staticmethod
+    def engaged(t: dict) -> bool:
+        """Ticket déjà pris en charge et pas encore arrivé à une borne propre."""
+        return t.get('status') == 'RUNNING' or (t.get('status') == 'READY' and bool(t.get('claimed')))
+
+    def heartbeat(self, phase: str) -> None:
+        tmp = self.state_dir / 'heartbeat.tmp'
+        tmp.write_text(json.dumps({'at': iso(), 'pid': os.getpid(), 'phase': phase}), encoding='utf-8')
+        os.replace(tmp, self.state_dir / 'heartbeat.json')
+
     # -- sélection --------------------------------------------------------------------------------
     def queue(self) -> list[dict]:
         issues = self.gh_json('issue', 'list', '--repo', self.repo, '--state', 'open', '--label', 'agent:auto',
@@ -134,7 +153,8 @@ class Orchestrator:
             t['priority'] = f'P{prio}'
             if t['status'] == 'BLOCKED' and 'agent:blocked' not in labels:
                 self.log(f'#{it["number"]} : agent:blocked retiré par le propriétaire → relance')
-                t.update(status='READY', attempts=0)
+                # déjà fusionné : c'est la livraison qui reprend, pas une nouvelle session
+                t.update(status='WAITING_OWNER' if t.get('merge_sha') else 'READY', attempts=0)
             if labels & SKIP_LABELS or t['status'] in FINAL | {'WAITING_OWNER', 'BLOCKED'}:
                 continue
             if t.get('deps') and any(self.ticket(d).get('status') != 'DONE' for d in str(t['deps']).split(',') if d.strip()):
@@ -149,6 +169,7 @@ class Orchestrator:
         if self.paused():
             self.log(f'{self.paused()} : aucun nouveau ticket')
             return self.paused().lower()
+        self.heartbeat('cycle')
         self.notifier.flush()
         # 1. reprise d'une session interrompue (arrêt machine, crash, délai dépassé)
         running = [n for n, t in self.state['tickets'].items() if t['status'] == 'RUNNING']
@@ -161,10 +182,19 @@ class Orchestrator:
         self.save()
         # 2. livraison des PR prêtes, si la configuration l'autorise
         for n, t in list(self.state['tickets'].items()):
-            if t['status'] == 'WAITING_OWNER' and t.get('gate') == 'ok' and self.auto_merge:
+            if t['status'] == 'WAITING_OWNER' and t.get('gate') == 'ok' and (self.auto_merge or self.owner_merged(t)):
                 self.ship(n)
-        # 3. ticket suivant
+        # 3. ticket suivant ; pendant un drain, seulement un ticket déjà engagé
         q = self.queue()
+        drain = self.draining()
+        if drain:
+            q = [x for x in q if self.engaged(self.ticket(x['number']))]
+            if not q:
+                if self.state.get('drained') != drain:
+                    self.state['drained'] = drain
+                    self.save()
+                    self.log('DRAIN terminé : aucun ticket engagé')
+                return 'drained'
         if not q:
             return 'idle'
         if self.sessions_today() >= self.max_sessions_day:
@@ -183,6 +213,15 @@ class Orchestrator:
         t['status'] = 'RUNNING'
         self.state['sessions'].append({'issue': n, 'session': t['session'], 'start': iso()})
         self.save()
+        # Course prise de ticket / pause : l'engagement est écrit AVANT de relire le drapeau. Soit on voit
+        # le drain et on renonce, soit le demandeur du drain voit ce ticket engagé et attend sa fin.
+        if first and self.draining():
+            self.state['sessions'].pop()
+            t.update(status='READY', attempts=t['attempts'] - 1)
+            t.pop('session')
+            self.save()
+            self.log(f'#{n} : pause différée demandée pendant la prise en charge → ticket non démarré')
+            return 'drain'
         if first:
             # START avant de lancer Claude : prise en charge visible même si la session échoue ensuite
             self.run([self.gh, 'issue', 'edit', n, '--repo', self.repo, '--add-label', 'agent:in-progress'], check=False)
@@ -228,8 +267,23 @@ class Orchestrator:
         self.log(f'#{n} : lancement de la session {t["session"]} (tentative {t["attempts"]})')
         logf = self.state_dir / 'logs' / f'session-{t["session"]}.log'
         with logf.open('w', encoding='utf-8') as out:
-            p = subprocess.run([self.claude, *self.claude_args, prompt], cwd=wt, stdout=out, stderr=subprocess.STDOUT,
-                               timeout=self.session_timeout, env={**self.env, 'ORCH_STATUS_FILE': str(status_file)})
+            p = subprocess.Popen([self.claude, *self.claude_args, prompt], cwd=wt, stdout=out, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, env={**self.env, 'ORCH_STATUS_FILE': str(status_file)})
+            end = time.monotonic() + self.session_timeout
+            while p.poll() is None:
+                self.heartbeat(f'session {t["session"]} (ticket #{n})')
+                if time.monotonic() > end:
+                    p.terminate()
+                    try:
+                        p.wait(30)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+                        p.wait()
+                    raise subprocess.TimeoutExpired('claude', self.session_timeout)
+                try:
+                    p.wait(20)
+                except subprocess.TimeoutExpired:
+                    pass
         if not status_file.exists():
             return {'status': 'ERROR', 'blockers': f'aucun rapport de session (code {p.returncode})'}
         try:
@@ -297,11 +351,21 @@ class Orchestrator:
         tail = redact((p.stdout + p.stderr).strip()[-300:], self.env)
         return {'ok': p.returncode == 0, 'detail': f'code {p.returncode} : {tail}'}
 
+    def owner_merged(self, t: dict) -> bool:
+        """PR fusionnée à la main par le propriétaire : à déployer et vérifier."""
+        if not t.get('pr'):
+            return False
+        try:
+            return (self.gh_json('pr', 'view', t['pr'], '--repo', self.repo, '--json', 'state') or {}).get('state') == 'MERGED'
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            return False
+
     def ship(self, n: str) -> str:
         """Fusion → déploiement → smoke public. DEPLOYED seulement si tout passe."""
         t = self.ticket(n)
         try:
-            self.run([self.gh, 'pr', 'merge', t['pr'], '--repo', self.repo, '--squash'])
+            if not self.owner_merged(t):
+                self.run([self.gh, 'pr', 'merge', t['pr'], '--repo', self.repo, '--squash'])
             merged = self.gh_json('pr', 'view', t['pr'], '--repo', self.repo, '--json', 'mergeCommit,state')
             sha = (merged.get('mergeCommit') or {}).get('oid', '')
             t['merge_sha'] = sha
@@ -337,6 +401,12 @@ class Orchestrator:
         else:
             detail = redact(((smoke.stdout + smoke.stderr) if smoke else (dep.stdout + dep.stderr)).strip()[-400:], self.env)
             t['status'] = 'BLOCKED'
+            self.log(f'#{n} : livraison en échec : {detail}')
+            self.run([self.gh, 'issue', 'reopen', n, '--repo', self.repo], check=False)  # « Closes #n » l'a fermé à la fusion
+            self.run([self.gh, 'issue', 'edit', n, '--repo', self.repo, '--add-label', 'agent:blocked'], check=False)
+            self.run([self.gh, 'issue', 'comment', n, '--repo', self.repo, '--body',
+                      f'<!-- {self.name} -->\nFusionné ({sha}) mais **pas livré** : le déploiement ou la vérification publique a échoué. '
+                      'Retirer le label `agent:blocked` relance la livraison.'], check=False)
             self.notifier.send('FAILED', n, t.get('title', ''), t.get('url', ''),
                                {'reason': f'fusionné ({sha[:12]}) mais {"smoke public" if smoke else "déploiement"} en échec : {detail}',
                                 'attempts': '1', 'action': 'voir docs/RECOVERY.md (retour arrière)'}, key=f'ship:{sha}')
@@ -344,19 +414,71 @@ class Orchestrator:
         return t['status']
 
 
+def refresh_dashboard(o: Orchestrator) -> None:
+    """Réécrit l'issue « tableau de bord » (DASHBOARD_ISSUE) ; un échec n'arrête jamais la file."""
+    n = o.env.get('DASHBOARD_ISSUE', '')
+    if n:
+        o.run([sys.executable, str(HERE.parent / 'scripts' / 'status_report.py'), '--repo', o.repo, '--public-url',
+               o.public_url, '--orch-state', str(o.state_dir), '--update-issue', n], check=False, timeout=120)
+
+
+def follow(state_dir: Path) -> None:
+    """Console : texte et outils de la session la plus récente, sans contenu de fichier ni résultat."""
+    cur, f = None, None
+    while True:
+        logs = sorted((state_dir / 'logs').glob('session-*.log'), key=lambda p: p.stat().st_mtime)
+        if logs and logs[-1] != cur:
+            cur = logs[-1]
+            f = cur.open(encoding='utf-8', errors='replace')
+            print(f'\n=== {cur.name} ===', flush=True)
+        if cur is None:
+            print('Aucune session pour le moment : la file attend un ticket agent:auto.', flush=True)
+            while not list((state_dir / 'logs').glob('session-*.log')):
+                time.sleep(5)
+            continue
+        line = f.readline()
+        if not line:
+            time.sleep(1)
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            print(redact(line.rstrip(), dict(os.environ))[:300], flush=True)
+            continue
+        if not isinstance(d, dict):
+            continue
+        for b in (d.get('message') or {}).get('content') or [] if d.get('type') == 'assistant' else []:
+            if b.get('type') == 'text':
+                print(redact(b['text'], dict(os.environ)), flush=True)
+            elif b.get('type') == 'tool_use':
+                print(f'  → {b.get("name")} {redact(str((b.get("input") or {}).get("description") or ""), dict(os.environ))[:120]}', flush=True)
+        if d.get('type') == 'result':
+            print(f'=== fin de session : {d.get("subtype")} · coût estimé {d.get("total_cost_usd", "?")} $ ===', flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description='Orchestrateur de référence')
     ap.add_argument('--env', help='fichier KEY=VALUE (hors Git, ex. /etc/<orch>/orch.env)')
-    ap.add_argument('cmd', choices=['cycle', 'loop', 'status', 'pause', 'resume', 'stop', 'ship'])
+    ap.add_argument('cmd', choices=['cycle', 'loop', 'status', 'pause', 'resume', 'stop', 'drain', 'follow', 'ship'])
     ap.add_argument('issue', nargs='?')
     a = ap.parse_args(argv)
+    if a.cmd == 'follow':
+        follow(Path(load_env(a.env)['ORCH_STATE_DIR']))
+        return 0
     o = Orchestrator(load_env(a.env))
     if a.cmd == 'cycle':
         print(o.cycle())
     elif a.cmd == 'loop':
+        o.state['started'] = iso()
+        o.save()
+        shown, shown_at = None, 0.0
         while True:
             try:
                 r = o.cycle()
+                o.heartbeat(r)
+                if r != shown or time.monotonic() - shown_at > 1800:
+                    refresh_dashboard(o)
+                    shown, shown_at = r, time.monotonic()
             except Exception as err:  # la boucle survit ; l'erreur est journalisée expurgée
                 o.log(f'erreur de cycle : {type(err).__name__}: {err}')
                 r = 'error'
@@ -364,12 +486,15 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             time.sleep(int(o.env.get('POLL_SECONDS', '300')))
     elif a.cmd == 'status':
-        print(json.dumps({'paused': o.paused(), 'sessions_today': o.sessions_today(),
+        print(json.dumps({'paused': o.paused(), 'draining': o.draining(), 'drained': o.state.get('drained', ''), 'sessions_today': o.sessions_today(),
                           'tickets': o.state['tickets'], 'notifications': o.notifier.status()}, ensure_ascii=False, indent=1))
     elif a.cmd in ('pause', 'stop'):
         (o.state_dir / a.cmd.upper()).write_text(iso())
+    elif a.cmd == 'drain':  # idempotent : un drain déjà demandé garde son jeton
+        if not o.draining():
+            (o.state_dir / 'DRAIN').write_text(uuid.uuid4().hex)
     elif a.cmd == 'resume':
-        for f in ('PAUSE', 'STOP'):
+        for f in ('PAUSE', 'STOP', 'DRAIN'):
             (o.state_dir / f).unlink(missing_ok=True)
     elif a.cmd == 'ship':
         print(o.ship(a.issue))

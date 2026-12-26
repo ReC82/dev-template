@@ -157,6 +157,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     report.append(f'placeholders remplacés dans {changed} fichier(s)')
     if not a.dry_run:
         shutil.rmtree(root / 'stacks')
+        shutil.rmtree(root / 'master', ignore_errors=True)  # dev-template-master : propre au dépôt modèle
+        for f in root.glob('.github/ISSUE_TEMPLATE/master-*'):
+            f.unlink()
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(marker_text(v), encoding='utf-8')
         for sh in list(root.glob('scripts/*.sh')) + list(root.glob('scripts/*.py')) + list(root.glob('orchestrator/*.py')):
