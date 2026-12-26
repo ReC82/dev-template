@@ -224,7 +224,7 @@ class Provisioner:
                            cwd=f'/var/lib/dev-{s["slug"]}', timeout=120).stdout
         if 'OK' not in out:
             raise RuntimeError('Claude Code ne répond pas (connexion ou quota)')
-        self.m.watch()
+        self.m.console(s['slug'])
         r['proof'] = {
             'Dépôt privé': f'https://github.com/{s["repo"]}', 'URL': s['url'], 'Commit': f'`{r["sha"]}`',
             'Modèle': f'dev-template {self.version()}',

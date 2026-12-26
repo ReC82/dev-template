@@ -434,6 +434,12 @@ class Master:
         self.close(n, r)
 
     # -- surveillance --------------------------------------------------------------------------------
+    def console(self, slug: str) -> None:
+        orch = f'{sys.executable} /opt/dev-{slug}/orchestrator/orch.py --env /etc/dev-{slug}/orch.env'
+        self.sys.tmux_ensure(f'{slug}-dev', [
+            ('session', f'{orch} follow'), ('journal', f'tail -n 100 -F {self.projects[slug]["state_dir"]}/logs/orch.log'),
+            ('etat', f'watch -n 15 -t "{orch} status | head -60"')])
+
     def watch(self) -> None:
         """Consoles tmux recréées si elles manquent ; écart entre état voulu et état réel signalé une fois."""
         self.sys.tmux_ensure('dev-template-master', [
@@ -448,10 +454,7 @@ class Master:
                     self.log(f'{slug} : session tmux restante fermée')
             up = self.sys.active(p['service'])
             if p['engine'] == 'dev' and p['observed'] == 'RUNNING' and up:
-                orch = f'{sys.executable} /opt/dev-{slug}/orchestrator/orch.py --env /etc/dev-{slug}/orch.env'
-                self.sys.tmux_ensure(f'{slug}-dev', [
-                    ('session', f'{orch} follow'), ('journal', f'tail -n 100 -F {p["state_dir"]}/logs/orch.log'),
-                    ('etat', f'watch -n 15 -t "{orch} status | head -60"')])
+                self.console(slug)
             wrong = up != (p['observed'] == 'RUNNING')
             p['drift'] = p.get('drift', 0) + 1 if wrong else 0
             if p['drift'] == 3:
